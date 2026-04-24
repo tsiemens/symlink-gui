@@ -28,6 +28,14 @@ pnpm install
 pnpm tauri dev
 ```
 
+## Testing
+
+Run the backend unit tests (no display server required):
+
+```bash
+cd src-tauri && cargo test
+```
+
 ## Formatting
 
 ```bash
