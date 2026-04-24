@@ -28,6 +28,12 @@ pnpm install
 pnpm tauri dev
 ```
 
+## Formatting
+
+```bash
+cd src-tauri && cargo fmt
+```
+
 ## Build
 
 ```bash

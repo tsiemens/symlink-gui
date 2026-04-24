@@ -1,8 +1,8 @@
 use crate::config::{self, Config};
 use crate::error::AppError;
 use crate::fs_ops::{self, DirectoryListing, SymlinkEntry};
-use tauri::State;
 use std::sync::Mutex;
+use tauri::State;
 
 pub struct AppState {
     pub initial_directory: Mutex<Option<String>>,
@@ -14,7 +14,11 @@ pub fn list_directory(path: String) -> Result<DirectoryListing, AppError> {
 }
 
 #[tauri::command]
-pub fn create_symlink(dir: String, target: String, overwrite: bool) -> Result<SymlinkEntry, AppError> {
+pub fn create_symlink(
+    dir: String,
+    target: String,
+    overwrite: bool,
+) -> Result<SymlinkEntry, AppError> {
     fs_ops::create_symlink(&dir, &target, overwrite)
 }
 
