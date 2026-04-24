@@ -6,6 +6,7 @@
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import { currentDirectory, activeEntries, disabledEntries, theme, isLoading, errorMessage } from '$lib/stores';
   import { listDirectory, loadConfig } from '$lib/api';
+  import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
   import '../styles/dark.css';
@@ -54,8 +55,11 @@
     loadDirectory(path);
   }
 
-  function handlePick() {
-    // Will be wired to tauri-plugin-dialog in Phase 4
+  async function handlePick() {
+    const selected = await openDialog({ directory: true, multiple: false });
+    if (typeof selected === 'string' && selected) {
+      loadDirectory(selected);
+    }
   }
 
   function handleDrop(paths: string[]) {
