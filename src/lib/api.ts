@@ -1,0 +1,29 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { DirectoryListing, SymlinkEntry, Config } from './types';
+
+export const listDirectory = (path: string) =>
+  invoke<DirectoryListing>('list_directory', { path });
+
+export const createSymlink = (dir: string, target: string, overwrite: boolean) =>
+  invoke<SymlinkEntry>('create_symlink', { dir, target, overwrite });
+
+export const deleteSymlink = (path: string) =>
+  invoke<void>('delete_symlink', { path });
+
+export const disableSymlink = (path: string) =>
+  invoke<SymlinkEntry>('disable_symlink', { path });
+
+export const enableSymlink = (path: string) =>
+  invoke<SymlinkEntry>('enable_symlink', { path });
+
+export const resolveDropPath = (path: string) =>
+  invoke<string>('resolve_drop_path', { path });
+
+export const loadConfig = () =>
+  invoke<Config>('load_config');
+
+export const saveConfig = (cfg: Config) =>
+  invoke<void>('save_config', { cfg });
+
+export const clearConfig = () =>
+  invoke<void>('clear_config');
