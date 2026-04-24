@@ -8,7 +8,7 @@
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, isLoading, errorMessage } from '$lib/stores';
   import type { SymlinkEntry } from '$lib/types';
-  import { listDirectory, loadConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink } from '$lib/api';
+  import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
@@ -34,6 +34,7 @@
       currentDirectory.set(listing.path);
       activeEntries.set(listing.active);
       disabledEntries.set(listing.disabled);
+      saveConfig({ last_directory: listing.path, theme: $theme }).catch(() => {});
     } catch (e: any) {
       errorMessage.set(e?.message ?? String(e));
     } finally {
@@ -59,9 +60,17 @@
       // Config load errors are non-fatal
     });
 
+    // Save config whenever the theme changes (skip the initial subscription call)
+    let themeInitialized = false;
+    const unsubTheme = theme.subscribe((t) => {
+      if (!themeInitialized) { themeInitialized = true; return; }
+      saveConfig({ last_directory: $currentDirectory, theme: t }).catch(() => {});
+    });
+
     return () => {
       mq.removeEventListener('change', listener);
       window.removeEventListener('keydown', handleGlobalKeydown);
+      unsubTheme();
     };
   });
 
