@@ -5,9 +5,10 @@
   import SymlinkList from '$lib/components/SymlinkList.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import CollisionDialog from '$lib/components/CollisionDialog.svelte';
-  import { currentDirectory, activeEntries, disabledEntries, theme, isLoading, errorMessage } from '$lib/stores';
+  import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+  import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, isLoading, errorMessage } from '$lib/stores';
   import type { SymlinkEntry } from '$lib/types';
-  import { listDirectory, loadConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink } from '$lib/api';
+  import { listDirectory, loadConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
@@ -17,6 +18,8 @@
 
   let systemDark = $state(false);
   let collisionDialog = $state<{ fileName: string; resolve: (c: CollisionChoice) => void } | null>(null);
+  let confirmDelete = $state<SymlinkEntry[] | null>(null);
+  let anchorPath = $state<string | null>(null);
 
   function resolvedTheme(t: string, dark: boolean) {
     if (t === 'system') return dark ? 'dark' : 'light';
@@ -36,6 +39,8 @@
     } finally {
       isLoading.set(false);
     }
+    selectedPaths.set(new Set());
+    anchorPath = null;
   }
 
   onMount(() => {
@@ -43,6 +48,7 @@
     systemDark = mq.matches;
     const listener = (e: MediaQueryListEvent) => { systemDark = e.matches; };
     mq.addEventListener('change', listener);
+    window.addEventListener('keydown', handleGlobalKeydown);
 
     loadConfig().then(cfg => {
       theme.set(cfg.theme);
@@ -53,7 +59,10 @@
       // Config load errors are non-fatal
     });
 
-    return () => mq.removeEventListener('change', listener);
+    return () => {
+      mq.removeEventListener('change', listener);
+      window.removeEventListener('keydown', handleGlobalKeydown);
+    };
   });
 
   function handleNavigate(path: string) {
@@ -73,6 +82,67 @@
       loadDirectory(dir);
     } catch (e: any) {
       errorMessage.set(e?.message ?? String(e));
+    }
+  }
+
+  function handleSelect(entry: SymlinkEntry, e: MouseEvent) {
+    const all = [...$activeEntries, ...$disabledEntries];
+    const clickedIdx = all.findIndex(en => en.path === entry.path);
+
+    if (e.shiftKey && anchorPath !== null) {
+      const anchorIdx = all.findIndex(en => en.path === anchorPath);
+      const lo = Math.min(anchorIdx, clickedIdx);
+      const hi = Math.max(anchorIdx, clickedIdx);
+      selectedPaths.set(new Set(all.slice(lo, hi + 1).map(en => en.path)));
+    } else if (e.ctrlKey || e.metaKey) {
+      selectedPaths.update(s => {
+        const next = new Set(s);
+        if (next.has(entry.path)) next.delete(entry.path);
+        else next.add(entry.path);
+        return next;
+      });
+      anchorPath = entry.path;
+    } else {
+      selectedPaths.set(new Set([entry.path]));
+      anchorPath = entry.path;
+    }
+  }
+
+  function triggerDelete() {
+    const all = [...$activeEntries, ...$disabledEntries];
+    const toDelete = all.filter(e => $selectedPaths.has(e.path));
+    if (toDelete.length > 0) confirmDelete = toDelete;
+  }
+
+  async function executeDelete(entries: SymlinkEntry[]) {
+    confirmDelete = null;
+    const dir = $currentDirectory;
+    if (!dir) return;
+    errorMessage.set(null);
+    for (const entry of entries) {
+      try {
+        await deleteSymlink(entry.path);
+      } catch (e: any) {
+        errorMessage.set(e?.message ?? String(e));
+      }
+    }
+    loadDirectory(dir);
+  }
+
+  function handleGlobalKeydown(e: KeyboardEvent) {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (e.key === 'Delete') {
+      triggerDelete();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+      e.preventDefault();
+      const all = [...$activeEntries, ...$disabledEntries];
+      selectedPaths.set(new Set(all.map(en => en.path)));
+    } else if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key === 'r')) {
+      e.preventDefault();
+      const dir = $currentDirectory;
+      if (dir) loadDirectory(dir);
     }
   }
 
@@ -179,7 +249,8 @@
   </header>
 
   <DropZone onDrop={handleDrop}>
-    <SymlinkList active={$activeEntries} disabled={$disabledEntries} onToggle={handleToggle} />
+    <SymlinkList active={$activeEntries} disabled={$disabledEntries}
+                 selected={$selectedPaths} onToggle={handleToggle} onSelect={handleSelect} />
 
     {#if !$currentDirectory}
       <div class="no-dir-hint">
@@ -205,6 +276,14 @@
     onReplace={() => handleCollisionChoice('replace')}
     onKeepBoth={() => handleCollisionChoice('keep')}
     onCancel={() => handleCollisionChoice('cancel')}
+  />
+{/if}
+
+{#if confirmDelete}
+  <ConfirmDialog
+    entries={confirmDelete}
+    onConfirm={() => executeDelete(confirmDelete!)}
+    onCancel={() => { confirmDelete = null; }}
   />
 {/if}
 

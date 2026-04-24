@@ -4,10 +4,12 @@
   interface Props {
     active: SymlinkEntry[];
     disabled: SymlinkEntry[];
+    selected: Set<string>;
     onToggle: (entry: SymlinkEntry) => void;
+    onSelect: (entry: SymlinkEntry, e: MouseEvent) => void;
   }
 
-  const { active, disabled, onToggle }: Props = $props();
+  const { active, disabled, selected, onToggle, onSelect }: Props = $props();
 
   function truncateMiddle(s: string, maxLen = 48): string {
     if (s.length <= maxLen) return s;
@@ -29,11 +31,13 @@
   {:else}
     {#each active as entry (entry.path)}
       <!-- svelte-ignore a11y_interactive_supports_focus -->
-      <div class="row" class:broken={entry.broken}
+      <div class="row" class:broken={entry.broken} class:selected={selected.has(entry.path)}
            role="row" tabindex="0"
+           onclick={(e) => onSelect(entry, e)}
            onkeydown={(e) => handleRowKey(e, entry)}>
         <input type="checkbox" checked={true}
                aria-label="Disable {entry.name}"
+               onclick={(e) => e.stopPropagation()}
                onchange={() => onToggle(entry)} />
         <div class="row-name">
           {#if entry.broken}
@@ -50,11 +54,13 @@
       <div class="separator">— Disabled —</div>
       {#each disabled as entry (entry.path)}
         <!-- svelte-ignore a11y_interactive_supports_focus -->
-        <div class="row disabled" class:broken={entry.broken}
+        <div class="row disabled" class:broken={entry.broken} class:selected={selected.has(entry.path)}
              role="row" tabindex="0"
+             onclick={(e) => onSelect(entry, e)}
              onkeydown={(e) => handleRowKey(e, entry)}>
           <input type="checkbox" checked={false}
                  aria-label="Enable {entry.name}"
+                 onclick={(e) => e.stopPropagation()}
                  onchange={() => onToggle(entry)} />
           <div class="row-name">
             {#if entry.broken}
@@ -97,6 +103,10 @@
   .row:focus {
     outline: 2px solid var(--color-accent, #4f8ef7);
     outline-offset: -2px;
+  }
+
+  .row.selected {
+    background: var(--color-selected-bg);
   }
 
   .row.disabled {
