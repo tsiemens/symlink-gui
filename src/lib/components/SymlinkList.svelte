@@ -7,6 +7,12 @@
   }
 
   const { active, disabled }: Props = $props();
+
+  function truncateMiddle(s: string, maxLen = 48): string {
+    if (s.length <= maxLen) return s;
+    const half = Math.floor((maxLen - 3) / 2);
+    return s.slice(0, half) + '…' + s.slice(s.length - half);
+  }
 </script>
 
 <div class="symlink-list">
@@ -14,12 +20,32 @@
     <div class="empty-state">No symlinks in this directory.</div>
   {:else}
     {#each active as entry (entry.path)}
-      <div class="row">{entry.name}</div>
+      <div class="row" class:broken={entry.broken}>
+        <div class="row-name">
+          {#if entry.broken}
+            <span class="broken-badge" title="Target does not exist">⚠</span>
+          {/if}
+          <span class="name">{entry.name}</span>
+        </div>
+        <div class="row-target" title={entry.target}>
+          → {truncateMiddle(entry.target)}
+        </div>
+      </div>
     {/each}
     {#if disabled.length > 0}
       <div class="separator">— Disabled —</div>
       {#each disabled as entry (entry.path)}
-        <div class="row disabled">{entry.name}</div>
+        <div class="row disabled" class:broken={entry.broken}>
+          <div class="row-name">
+            {#if entry.broken}
+              <span class="broken-badge" title="Target does not exist">⚠</span>
+            {/if}
+            <span class="name">{entry.name}</span>
+          </div>
+          <div class="row-target" title={entry.target}>
+            → {truncateMiddle(entry.target)}
+          </div>
+        </div>
       {/each}
     {/if}
   {/if}
@@ -40,6 +66,9 @@
   }
 
   .row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
     padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--color-border);
   }
@@ -47,6 +76,38 @@
   .row.disabled {
     color: var(--color-text-muted);
     background: var(--color-disabled-bg);
+  }
+
+  .row.broken .name {
+    color: var(--color-danger);
+  }
+
+  .row.disabled.broken .name {
+    color: color-mix(in srgb, var(--color-danger) 70%, var(--color-text-muted));
+  }
+
+  .row-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+    min-width: 8rem;
+    font-weight: 500;
+  }
+
+  .broken-badge {
+    color: var(--color-warning);
+    font-size: 0.9em;
+    flex-shrink: 0;
+  }
+
+  .row-target {
+    font-family: monospace;
+    font-size: 0.82rem;
+    color: var(--color-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .separator {

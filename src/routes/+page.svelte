@@ -4,7 +4,8 @@
   import DropZone from '$lib/components/DropZone.svelte';
   import SymlinkList from '$lib/components/SymlinkList.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
-  import { currentDirectory, activeEntries, disabledEntries, theme, errorMessage } from '$lib/stores';
+  import { currentDirectory, activeEntries, disabledEntries, theme, isLoading, errorMessage } from '$lib/stores';
+  import { listDirectory, loadConfig } from '$lib/api';
   import '../styles/base.css';
   import '../styles/light.css';
   import '../styles/dark.css';
@@ -16,17 +17,41 @@
     return t;
   }
 
+  async function loadDirectory(path: string) {
+    errorMessage.set(null);
+    isLoading.set(true);
+    try {
+      const listing = await listDirectory(path);
+      currentDirectory.set(listing.path);
+      activeEntries.set(listing.active);
+      disabledEntries.set(listing.disabled);
+    } catch (e: any) {
+      errorMessage.set(e?.message ?? String(e));
+    } finally {
+      isLoading.set(false);
+    }
+  }
+
   onMount(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     systemDark = mq.matches;
     const listener = (e: MediaQueryListEvent) => { systemDark = e.matches; };
     mq.addEventListener('change', listener);
+
+    loadConfig().then(cfg => {
+      theme.set(cfg.theme);
+      if (cfg.last_directory) {
+        loadDirectory(cfg.last_directory);
+      }
+    }).catch(() => {
+      // Config load errors are non-fatal
+    });
+
     return () => mq.removeEventListener('change', listener);
   });
 
   function handleNavigate(path: string) {
-    errorMessage.set(null);
-    currentDirectory.set(path);
+    loadDirectory(path);
   }
 
   function handlePick() {
