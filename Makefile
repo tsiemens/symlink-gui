@@ -1,0 +1,30 @@
+.PHONY: dev build install typecheck test fmt clean
+
+# Run the app in dev mode (hot-reload)
+run-dev:
+	pnpm tauri dev
+
+# Build a release bundle (.deb + .AppImage)
+build:
+	pnpm tauri build
+
+# Install the .deb produced by `make build`
+install:
+	sudo dpkg -i src-tauri/target/release/bundle/deb/symlink-gui_*.deb
+
+# Type-check Svelte/TS frontend
+typecheck:
+	pnpm check
+
+# Run Rust unit tests
+test:
+	cargo test --manifest-path src-tauri/Cargo.toml
+
+# Format Rust source with rustfmt
+fmt:
+	cargo fmt --manifest-path src-tauri/Cargo.toml
+
+# Remove Rust build artifacts and the Vite output dir
+clean:
+	cargo clean --manifest-path src-tauri/Cargo.toml
+	rm -rf build

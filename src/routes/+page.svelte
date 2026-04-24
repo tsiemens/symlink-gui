@@ -6,7 +6,8 @@
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import CollisionDialog from '$lib/components/CollisionDialog.svelte';
   import { currentDirectory, activeEntries, disabledEntries, theme, isLoading, errorMessage } from '$lib/stores';
-  import { listDirectory, loadConfig, createSymlink, resolveDropPath } from '$lib/api';
+  import type { SymlinkEntry } from '$lib/types';
+  import { listDirectory, loadConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
@@ -57,6 +58,22 @@
 
   function handleNavigate(path: string) {
     loadDirectory(path);
+  }
+
+  async function handleToggle(entry: SymlinkEntry) {
+    const dir = $currentDirectory;
+    if (!dir) return;
+    errorMessage.set(null);
+    try {
+      if (entry.disabled) {
+        await enableSymlink(entry.path);
+      } else {
+        await disableSymlink(entry.path);
+      }
+      loadDirectory(dir);
+    } catch (e: any) {
+      errorMessage.set(e?.message ?? String(e));
+    }
   }
 
   async function handlePick() {
@@ -162,7 +179,7 @@
   </header>
 
   <DropZone onDrop={handleDrop}>
-    <SymlinkList active={$activeEntries} disabled={$disabledEntries} />
+    <SymlinkList active={$activeEntries} disabled={$disabledEntries} onToggle={handleToggle} />
 
     {#if !$currentDirectory}
       <div class="no-dir-hint">

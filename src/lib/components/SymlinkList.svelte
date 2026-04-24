@@ -4,14 +4,22 @@
   interface Props {
     active: SymlinkEntry[];
     disabled: SymlinkEntry[];
+    onToggle: (entry: SymlinkEntry) => void;
   }
 
-  const { active, disabled }: Props = $props();
+  const { active, disabled, onToggle }: Props = $props();
 
   function truncateMiddle(s: string, maxLen = 48): string {
     if (s.length <= maxLen) return s;
     const half = Math.floor((maxLen - 3) / 2);
     return s.slice(0, half) + '…' + s.slice(s.length - half);
+  }
+
+  function handleRowKey(e: KeyboardEvent, entry: SymlinkEntry) {
+    if (e.key === ' ') {
+      e.preventDefault();
+      onToggle(entry);
+    }
   }
 </script>
 
@@ -20,7 +28,13 @@
     <div class="empty-state">No symlinks in this directory.</div>
   {:else}
     {#each active as entry (entry.path)}
-      <div class="row" class:broken={entry.broken}>
+      <!-- svelte-ignore a11y_interactive_supports_focus -->
+      <div class="row" class:broken={entry.broken}
+           role="row" tabindex="0"
+           onkeydown={(e) => handleRowKey(e, entry)}>
+        <input type="checkbox" checked={true}
+               aria-label="Disable {entry.name}"
+               onchange={() => onToggle(entry)} />
         <div class="row-name">
           {#if entry.broken}
             <span class="broken-badge" title="Target does not exist">⚠</span>
@@ -35,7 +49,13 @@
     {#if disabled.length > 0}
       <div class="separator">— Disabled —</div>
       {#each disabled as entry (entry.path)}
-        <div class="row disabled" class:broken={entry.broken}>
+        <!-- svelte-ignore a11y_interactive_supports_focus -->
+        <div class="row disabled" class:broken={entry.broken}
+             role="row" tabindex="0"
+             onkeydown={(e) => handleRowKey(e, entry)}>
+          <input type="checkbox" checked={false}
+                 aria-label="Enable {entry.name}"
+                 onchange={() => onToggle(entry)} />
           <div class="row-name">
             {#if entry.broken}
               <span class="broken-badge" title="Target does not exist">⚠</span>
@@ -67,10 +87,16 @@
 
   .row {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--color-border);
+    cursor: default;
+  }
+
+  .row:focus {
+    outline: 2px solid var(--color-accent, #4f8ef7);
+    outline-offset: -2px;
   }
 
   .row.disabled {
