@@ -85,14 +85,21 @@ pub fn list_directory(path: &str) -> Result<DirectoryListing> {
     })
 }
 
-pub fn create_symlink(dir: &str, target: &str, overwrite: bool) -> Result<SymlinkEntry> {
+pub fn create_symlink(
+    dir: &str,
+    target: &str,
+    overwrite: bool,
+    link_name: Option<&str>,
+) -> Result<SymlinkEntry> {
     let abs_target = fs::canonicalize(Path::new(target))?;
 
-    let name = abs_target
+    let default_name = abs_target
         .file_name()
         .ok_or_else(|| AppError::Other("target has no file name".into()))?
         .to_string_lossy()
         .to_string();
+
+    let name = link_name.map(|s| s.to_string()).unwrap_or(default_name);
 
     let link_path = Path::new(dir).join(&name);
 
@@ -364,6 +371,7 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            None,
         )
         .unwrap();
 
@@ -386,6 +394,7 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            None,
         )
         .unwrap();
 
@@ -393,6 +402,7 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            None,
         )
         .unwrap_err();
 
@@ -409,12 +419,14 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            None,
         )
         .unwrap();
         let entry = create_symlink(
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             true,
+            None,
         )
         .unwrap();
 

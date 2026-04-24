@@ -4,8 +4,8 @@ import type { DirectoryListing, SymlinkEntry, Config } from './types';
 export const listDirectory = (path: string) =>
   invoke<DirectoryListing>('list_directory', { path });
 
-export const createSymlink = (dir: string, target: string, overwrite: boolean) =>
-  invoke<SymlinkEntry>('create_symlink', { dir, target, overwrite });
+export const createSymlink = (dir: string, target: string, overwrite: boolean, linkName?: string) =>
+  invoke<SymlinkEntry>('create_symlink', { dir, target, overwrite, link_name: linkName ?? null });
 
 export const deleteSymlink = (path: string) =>
   invoke<void>('delete_symlink', { path });

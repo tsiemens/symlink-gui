@@ -18,8 +18,9 @@ pub fn create_symlink(
     dir: String,
     target: String,
     overwrite: bool,
+    link_name: Option<String>,
 ) -> Result<SymlinkEntry, AppError> {
-    fs_ops::create_symlink(&dir, &target, overwrite)
+    fs_ops::create_symlink(&dir, &target, overwrite, link_name.as_deref())
 }
 
 #[tauri::command]

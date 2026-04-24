@@ -4,14 +4,18 @@
   import DropZone from '$lib/components/DropZone.svelte';
   import SymlinkList from '$lib/components/SymlinkList.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+  import CollisionDialog from '$lib/components/CollisionDialog.svelte';
   import { currentDirectory, activeEntries, disabledEntries, theme, isLoading, errorMessage } from '$lib/stores';
-  import { listDirectory, loadConfig } from '$lib/api';
+  import { listDirectory, loadConfig, createSymlink, resolveDropPath } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
   import '../styles/dark.css';
 
+  type CollisionChoice = 'replace' | 'keep' | 'cancel';
+
   let systemDark = $state(false);
+  let collisionDialog = $state<{ fileName: string; resolve: (c: CollisionChoice) => void } | null>(null);
 
   function resolvedTheme(t: string, dark: boolean) {
     if (t === 'system') return dark ? 'dark' : 'light';
@@ -62,9 +66,88 @@
     }
   }
 
-  function handleDrop(paths: string[]) {
-    // Will be wired in Phase 5
-    console.log('dropped:', paths);
+  function askCollision(fileName: string): Promise<CollisionChoice> {
+    return new Promise((resolve) => {
+      collisionDialog = { fileName, resolve };
+    });
+  }
+
+  function handleCollisionChoice(choice: CollisionChoice) {
+    collisionDialog?.resolve(choice);
+    collisionDialog = null;
+  }
+
+  function keepBothName(resolvedPath: string): string {
+    const fileName = resolvedPath.split('/').pop() ?? 'link';
+    const dotIdx = fileName.lastIndexOf('.');
+    if (dotIdx > 0) {
+      return fileName.slice(0, dotIdx) + '-2' + fileName.slice(dotIdx);
+    }
+    return fileName + '-2';
+  }
+
+  async function handleDrop(paths: string[]) {
+    const dir = $currentDirectory;
+    if (!dir) return;
+
+    let batchChoice: CollisionChoice | null = null;
+    let anyCreated = false;
+
+    for (const rawPath of paths) {
+      let resolved: string;
+      try {
+        resolved = await resolveDropPath(rawPath);
+      } catch (e: any) {
+        errorMessage.set(e?.message ?? String(e));
+        continue;
+      }
+
+      // Skip if dropped item is the current dir or a parent of it
+      if (dir === resolved || dir.startsWith(resolved + '/')) {
+        errorMessage.set(`Cannot link a parent directory into itself: ${resolved}`);
+        continue;
+      }
+
+      // Skip silently if the item is already inside the current dir
+      if (resolved.startsWith(dir + '/')) {
+        continue;
+      }
+
+      let overwrite = false;
+      let linkName: string | undefined;
+
+      if (batchChoice === 'cancel') continue;
+      if (batchChoice === 'replace') overwrite = true;
+      if (batchChoice === 'keep') linkName = keepBothName(resolved);
+
+      try {
+        await createSymlink(dir, resolved, overwrite, linkName);
+        anyCreated = true;
+      } catch (e: any) {
+        if (e?.kind === 'collision' && batchChoice === null) {
+          const fileName = resolved.split('/').pop() ?? resolved;
+          batchChoice = await askCollision(fileName);
+
+          if (batchChoice === 'cancel') continue;
+
+          overwrite = batchChoice === 'replace';
+          linkName = batchChoice === 'keep' ? keepBothName(resolved) : undefined;
+
+          try {
+            await createSymlink(dir, resolved, overwrite, linkName);
+            anyCreated = true;
+          } catch (e2: any) {
+            errorMessage.set(e2?.message ?? String(e2));
+          }
+        } else {
+          errorMessage.set(e?.message ?? String(e));
+        }
+      }
+    }
+
+    if (anyCreated) {
+      loadDirectory(dir);
+    }
   }
 
   $effect(() => {
@@ -98,6 +181,15 @@
     {/if}
   </footer>
 </div>
+
+{#if collisionDialog}
+  <CollisionDialog
+    fileName={collisionDialog.fileName}
+    onReplace={() => handleCollisionChoice('replace')}
+    onKeepBoth={() => handleCollisionChoice('keep')}
+    onCancel={() => handleCollisionChoice('cancel')}
+  />
+{/if}
 
 <style>
   .layout {
