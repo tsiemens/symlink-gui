@@ -4,6 +4,10 @@
 run-dev:
 	pnpm tauri dev
 
+# Build the executable in src-tauri/target/debug/
+build-debug:
+	pnpm tauri build --debug --no-bundle
+
 # Build a release bundle (.deb + .AppImage)
 build:
 	pnpm tauri build
