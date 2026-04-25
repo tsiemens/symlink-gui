@@ -4,11 +4,12 @@
   import DropZone from '$lib/components/DropZone.svelte';
   import SymlinkList from '$lib/components/SymlinkList.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+  import SettingsMenu from '$lib/components/SettingsMenu.svelte';
   import CollisionDialog from '$lib/components/CollisionDialog.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import Toast from '$lib/components/Toast.svelte';
   import HelpDialog from '$lib/components/HelpDialog.svelte';
-  import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, isLoading, errorMessage, toasts } from '$lib/stores';
+  import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, targetDisplayMode, isLoading, errorMessage, toasts } from '$lib/stores';
   import type { SymlinkEntry } from '$lib/types';
   import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink, renameSymlink, openInFileManager, getDragIconPath } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
@@ -39,7 +40,7 @@
       currentDirectory.set(listing.path);
       activeEntries.set(listing.active);
       disabledEntries.set(listing.disabled);
-      saveConfig({ last_directory: listing.path, theme: $theme }).catch(() => {});
+      saveConfig({ last_directory: listing.path, theme: $theme, target_display_mode: $targetDisplayMode }).catch(() => {});
     } catch (e: any) {
       errorMessage.set(e?.message ?? String(e));
     } finally {
@@ -60,6 +61,7 @@
 
     loadConfig().then(cfg => {
       theme.set(cfg.theme);
+      targetDisplayMode.set(cfg.target_display_mode);
       if (cfg.last_directory) {
         loadDirectory(cfg.last_directory);
       }
@@ -71,13 +73,21 @@
     let themeInitialized = false;
     const unsubTheme = theme.subscribe((t) => {
       if (!themeInitialized) { themeInitialized = true; return; }
-      saveConfig({ last_directory: $currentDirectory, theme: t }).catch(() => {});
+      saveConfig({ last_directory: $currentDirectory, theme: t, target_display_mode: $targetDisplayMode }).catch(() => {});
+    });
+
+    // Save config whenever targetDisplayMode changes (skip the initial subscription call)
+    let tdmInitialized = false;
+    const unsubTdm = targetDisplayMode.subscribe((m) => {
+      if (!tdmInitialized) { tdmInitialized = true; return; }
+      saveConfig({ last_directory: $currentDirectory, theme: $theme, target_display_mode: m }).catch(() => {});
     });
 
     return () => {
       mq.removeEventListener('change', listener);
       window.removeEventListener('keydown', handleGlobalKeydown);
       unsubTheme();
+      unsubTdm();
     };
   });
 
@@ -342,6 +352,7 @@
       aria-label="Refresh"
     >⟳</button>
     <ThemeToggle />
+    <SettingsMenu />
     <button
       class="toolbar-btn"
       onclick={() => helpOpen = true}
@@ -355,6 +366,8 @@
       <SymlinkList active={$activeEntries} disabled={$disabledEntries}
                    selected={$selectedPaths} renamingPath={renamingPath}
                    dragIconPath={dragIconPath}
+                   targetDisplayMode={$targetDisplayMode}
+                   currentDir={$currentDirectory}
                    onToggle={handleToggle} onSelect={handleSelect}
                    onRenameCommit={handleRenameCommit} onRenameCancel={handleRenameCancel} />
     {:else}
@@ -425,6 +438,11 @@
   .toolbar :global(.theme-toggle) {
     align-self: center;
     margin: 0 var(--space-2);
+    flex-shrink: 0;
+  }
+
+  .toolbar :global(.settings-menu) {
+    align-self: center;
     flex-shrink: 0;
   }
 

@@ -3,7 +3,7 @@
   import { startDrag } from '@crabnebula/tauri-plugin-drag';
   import { validateDragOut } from '$lib/api';
   import { isDraggingOut } from '$lib/stores';
-  import type { SymlinkEntry } from '../types';
+  import type { SymlinkEntry, TargetDisplayMode } from '../types';
 
   interface Props {
     active: SymlinkEntry[];
@@ -11,13 +11,15 @@
     selected: Set<string>;
     renamingPath?: string | null;
     dragIconPath?: string;
+    targetDisplayMode?: TargetDisplayMode;
+    currentDir?: string | null;
     onToggle: (entry: SymlinkEntry) => void | Promise<void>;
     onSelect: (entry: SymlinkEntry, e: MouseEvent) => void;
     onRenameCommit?: (path: string, newName: string) => void;
     onRenameCancel?: () => void;
   }
 
-  const { active, disabled, selected, renamingPath = null, dragIconPath = '', onToggle, onSelect, onRenameCommit, onRenameCancel }: Props = $props();
+  const { active, disabled, selected, renamingPath = null, dragIconPath = '', targetDisplayMode = 'absolute', currentDir = null, onToggle, onSelect, onRenameCommit, onRenameCancel }: Props = $props();
 
   const DRAG_THRESHOLD = 5;
 
@@ -26,11 +28,30 @@
   let pointerState: { startX: number; startY: number; path: string } | null = null;
   let draggingPaths = $state<Set<string>>(new Set());
 
-  function truncateMiddle(s: string, maxLen = 48): string {
-    const display = s.replace(/^\/home\/[^/]+\//, '~/');
-    if (display.length <= maxLen) return display;
+  function truncate(s: string, maxLen = 48): string {
+    if (s.length <= maxLen) return s;
     const half = Math.floor((maxLen - 3) / 2);
-    return display.slice(0, half) + '…' + display.slice(display.length - half);
+    return s.slice(0, half) + '…' + s.slice(s.length - half);
+  }
+
+  function relativeFrom(from: string, to: string): string {
+    const fromParts = from.split('/').filter(Boolean);
+    const toParts = to.split('/').filter(Boolean);
+    let commonLen = 0;
+    while (commonLen < fromParts.length && commonLen < toParts.length && fromParts[commonLen] === toParts[commonLen]) {
+      commonLen++;
+    }
+    const upCount = fromParts.length - commonLen;
+    const downParts = toParts.slice(commonLen);
+    if (upCount === 0 && downParts.length === 0) return '.';
+    return [...Array(upCount).fill('..'), ...downParts].join('/');
+  }
+
+  function displayTarget(target: string, dir: string | null, mode: TargetDisplayMode): string {
+    if (mode === 'relative' && dir) {
+      return relativeFrom(dir, target);
+    }
+    return target.replace(/^\/home\/[^/]+\//, '~/');
   }
 
   async function handleRowKey(e: KeyboardEvent, entry: SymlinkEntry) {
@@ -184,7 +205,7 @@
           {/if}
         </div>
         <div class="row-target" title={entry.target}>
-          → {truncateMiddle(entry.target)}
+          → {truncate(displayTarget(entry.target, currentDir, targetDisplayMode))}
         </div>
       </div>
     {/each}
@@ -225,7 +246,7 @@
             {/if}
           </div>
           <div class="row-target" title={entry.target}>
-            → {truncateMiddle(entry.target)}
+            → {truncate(displayTarget(entry.target, currentDir, targetDisplayMode))}
           </div>
         </div>
       {/each}

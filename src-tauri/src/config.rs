@@ -15,11 +15,26 @@ impl Default for Theme {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TargetDisplayMode {
+    Absolute,
+    Relative,
+}
+
+impl Default for TargetDisplayMode {
+    fn default() -> Self {
+        TargetDisplayMode::Absolute
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
     pub last_directory: Option<String>,
     #[serde(default)]
     pub theme: Theme,
+    #[serde(default)]
+    pub target_display_mode: TargetDisplayMode,
 }
 
 fn config_path() -> Option<PathBuf> {
@@ -58,4 +73,36 @@ pub fn clear_config() -> std::io::Result<()> {
         std::fs::remove_file(path)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_defaults_target_display_mode() {
+        let cfg = Config::default();
+        assert_eq!(cfg.target_display_mode, TargetDisplayMode::Absolute);
+    }
+
+    #[test]
+    fn config_target_display_mode_missing_defaults_to_absolute() {
+        let toml = r#"last_directory = "/tmp"
+theme = "dark"
+"#;
+        let cfg: Config = toml::from_str(toml).unwrap();
+        assert_eq!(cfg.target_display_mode, TargetDisplayMode::Absolute);
+    }
+
+    #[test]
+    fn config_target_display_mode_round_trips() {
+        let cfg = Config {
+            last_directory: None,
+            theme: Theme::System,
+            target_display_mode: TargetDisplayMode::Relative,
+        };
+        let toml_str = toml::to_string(&cfg).unwrap();
+        let cfg2: Config = toml::from_str(&toml_str).unwrap();
+        assert_eq!(cfg2.target_display_mode, TargetDisplayMode::Relative);
+    }
 }

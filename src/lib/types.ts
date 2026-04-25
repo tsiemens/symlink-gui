@@ -14,9 +14,12 @@ export interface DirectoryListing {
 
 export type Theme = 'light' | 'dark' | 'system';
 
+export type TargetDisplayMode = 'absolute' | 'relative';
+
 export interface Config {
   last_directory: string | null;
   theme: Theme;
+  target_display_mode: TargetDisplayMode;
 }
 
 export interface AppError {
