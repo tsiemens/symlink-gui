@@ -2,7 +2,7 @@ use crate::config::{self, Config};
 use crate::error::AppError;
 use crate::fs_ops::{self, DirectoryListing, SymlinkEntry};
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Manager, State};
 
 pub struct AppState {
     pub initial_directory: Mutex<Option<String>>,
@@ -75,6 +75,19 @@ pub fn pick_directory(window: tauri::Window) -> Result<Option<String>, AppError>
 #[tauri::command]
 pub fn rename_symlink(path: String, new_name: String, overwrite: bool) -> Result<SymlinkEntry, AppError> {
     fs_ops::rename_symlink(&path, &new_name, overwrite)
+}
+
+#[tauri::command]
+pub fn validate_drag_out(paths: Vec<String>) -> Vec<String> {
+    fs_ops::validate_drag_out(&paths)
+}
+
+#[tauri::command]
+pub fn get_drag_icon_path(app: tauri::AppHandle) -> Result<String, AppError> {
+    app.path()
+        .resolve("icons/32x32.png", tauri::path::BaseDirectory::Resource)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| AppError::Other(e.to_string()))
 }
 
 #[tauri::command]

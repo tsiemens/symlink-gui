@@ -8,6 +8,7 @@ export const selectedPaths = writable<Set<string>>(new Set());
 export const theme = writable<Theme>('system');
 export const isLoading = writable(false);
 export const errorMessage = writable<string | null>(null);
+export const isDraggingOut = writable(false);
 
 export interface Toast {
   id: number;

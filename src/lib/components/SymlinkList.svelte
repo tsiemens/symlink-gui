@@ -1,5 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { startDrag } from '@crabnebula/tauri-plugin-drag';
+  import { validateDragOut } from '$lib/api';
+  import { isDraggingOut } from '$lib/stores';
   import type { SymlinkEntry } from '../types';
 
   interface Props {
@@ -7,15 +10,21 @@
     disabled: SymlinkEntry[];
     selected: Set<string>;
     renamingPath?: string | null;
+    dragIconPath?: string;
     onToggle: (entry: SymlinkEntry) => void | Promise<void>;
     onSelect: (entry: SymlinkEntry, e: MouseEvent) => void;
     onRenameCommit?: (path: string, newName: string) => void;
     onRenameCancel?: () => void;
   }
 
-  const { active, disabled, selected, renamingPath = null, onToggle, onSelect, onRenameCommit, onRenameCancel }: Props = $props();
+  const { active, disabled, selected, renamingPath = null, dragIconPath = '', onToggle, onSelect, onRenameCommit, onRenameCancel }: Props = $props();
+
+  const DRAG_THRESHOLD = 5;
 
   let listEl: HTMLElement;
+
+  let pointerState: { startX: number; startY: number; path: string } | null = null;
+  let draggingPaths = $state<Set<string>>(new Set());
 
   function truncateMiddle(s: string, maxLen = 48): string {
     const display = s.replace(/^\/home\/[^/]+\//, '~/');
@@ -27,10 +36,6 @@
   async function handleRowKey(e: KeyboardEvent, entry: SymlinkEntry) {
     if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
-      // Focus the list itself so arrow-key handling still works after the
-      // toggle re-renders (and possibly re-renders again from a follow-up
-      // loadDirectory). Re-focusing the specific row is fragile because the
-      // row's DOM node is unmounted across the active/disabled split.
       listEl.focus();
       await onToggle(entry);
     }
@@ -49,8 +54,6 @@
     rows[next].focus();
   }
 
-  // Focuses and pre-selects the name stem (up to the last dot) when the rename
-  // input is mounted for a row.
   function focusAndSelect(node: HTMLInputElement, name: string) {
     node.focus();
     const dotIdx = name.lastIndexOf('.');
@@ -62,7 +65,6 @@
     return {};
   }
 
-  // Track whether Escape was pressed so the blur handler knows to skip commit.
   let escapedRename = false;
 
   function handleRenameKey(e: KeyboardEvent, entry: SymlinkEntry) {
@@ -84,6 +86,63 @@
     }
     onRenameCommit?.(entry.path, (e.target as HTMLInputElement).value);
   }
+
+  // ── Drag-out ───────────────────────────────────────────────────────────────
+
+  function handlePointerDown(e: PointerEvent, entry: SymlinkEntry) {
+    if (e.button !== 0) return;
+    if (renamingPath === entry.path) return;
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    pointerState = { startX: e.clientX, startY: e.clientY, path: entry.path };
+  }
+
+  async function handlePointerMove(e: PointerEvent, entry: SymlinkEntry) {
+    if (!pointerState || pointerState.path !== entry.path) return;
+    const dx = e.clientX - pointerState.startX;
+    const dy = e.clientY - pointerState.startY;
+    if (dx * dx + dy * dy < DRAG_THRESHOLD * DRAG_THRESHOLD) return;
+
+    const dragPath = pointerState.path;
+    pointerState = null;
+
+    if (!dragIconPath) return;
+
+    const dragSet = selected.has(dragPath) ? [...selected] : [dragPath];
+    const filtered = await validateDragOut(dragSet);
+    if (filtered.length === 0) return;
+
+    draggingPaths = new Set(filtered);
+    isDraggingOut.set(true);
+
+    const clearDragState = () => {
+      // Defer slightly so any drop event landing in our own window is processed
+      // first (onDragDropEvent and the startDrag callback arrive on separate IPC
+      // channels with no ordering guarantee; without the delay, isDraggingOut
+      // can clear before the drop is checked).
+      setTimeout(() => {
+        draggingPaths = new Set();
+        isDraggingOut.set(false);
+      }, 100);
+    };
+
+    try {
+      await startDrag({ item: filtered, icon: dragIconPath }, clearDragState);
+    } catch {
+      draggingPaths = new Set();
+      isDraggingOut.set(false);
+    }
+  }
+
+  function handlePointerUp() {
+    pointerState = null;
+  }
+
+  function handlePointerCancel() {
+    // Only relevant before threshold — once startDrag is called, its callback
+    // handles cleanup. Just clear the pending pointer state.
+    pointerState = null;
+  }
 </script>
 
 <div class="symlink-list" tabindex="0" bind:this={listEl} onkeydown={handleListKey}>
@@ -93,9 +152,15 @@
     {#each active as entry (entry.path)}
       <!-- svelte-ignore a11y_interactive_supports_focus -->
       <div class="row" class:broken={entry.broken} class:selected={selected.has(entry.path)}
+           class:dragging={draggingPaths.has(entry.path)}
            role="row" tabindex="0" data-path={entry.path} data-name={entry.name}
+           draggable="false"
            onclick={(e) => { if (renamingPath !== entry.path) onSelect(entry, e); }}
-           onkeydown={(e) => handleRowKey(e, entry)}>
+           onkeydown={(e) => handleRowKey(e, entry)}
+           onpointerdown={(e) => handlePointerDown(e, entry)}
+           onpointermove={(e) => handlePointerMove(e, entry)}
+           onpointerup={handlePointerUp}
+           onpointercancel={handlePointerCancel}>
         <input type="checkbox" checked={true}
                aria-label="Disable {entry.name}"
                onclick={(e) => e.stopPropagation()}
@@ -128,9 +193,15 @@
       {#each disabled as entry (entry.path)}
         <!-- svelte-ignore a11y_interactive_supports_focus -->
         <div class="row disabled" class:broken={entry.broken} class:selected={selected.has(entry.path)}
+             class:dragging={draggingPaths.has(entry.path)}
              role="row" tabindex="0" data-path={entry.path} data-name={entry.name}
+             draggable="false"
              onclick={(e) => { if (renamingPath !== entry.path) onSelect(entry, e); }}
-             onkeydown={(e) => handleRowKey(e, entry)}>
+             onkeydown={(e) => handleRowKey(e, entry)}
+             onpointerdown={(e) => handlePointerDown(e, entry)}
+             onpointermove={(e) => handlePointerMove(e, entry)}
+             onpointerup={handlePointerUp}
+             onpointercancel={handlePointerCancel}>
           <input type="checkbox" checked={false}
                  aria-label="Enable {entry.name}"
                  onclick={(e) => e.stopPropagation()}
@@ -209,6 +280,10 @@
 
   .row.disabled.broken .name {
     color: color-mix(in srgb, var(--color-danger) 70%, var(--color-text-muted));
+  }
+
+  .row.dragging {
+    opacity: 0.5;
   }
 
   .row-name {

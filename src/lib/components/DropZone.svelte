@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { get } from 'svelte/store';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+  import { isDraggingOut } from '$lib/stores';
 
   interface Props {
     onDrop: (paths: string[]) => void;
@@ -16,6 +18,8 @@
 
     getCurrentWebviewWindow()
       .onDragDropEvent((event) => {
+        // Ignore external drop events while a drag-out session is in flight
+        if (get(isDraggingOut)) return;
         const type = event.payload.type;
         if (type === 'enter' || type === 'over') {
           hovering = true;

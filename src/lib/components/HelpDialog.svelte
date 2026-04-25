@@ -24,6 +24,7 @@
         <tr><td class="key">Space</td><td>Toggle disable/enable focused row</td></tr>
         <tr><td class="key">F2</td><td>Rename selected symlink</td></tr>
         <tr><td class="key">Ctrl+Enter</td><td>Open target location in file manager</td></tr>
+        <tr><td class="key">Drag row</td><td>Drag symlink(s) to another app (e.g. Nautilus)</td></tr>
         <tr><td class="key">?</td><td>Show this help</td></tr>
       </tbody>
     </table>

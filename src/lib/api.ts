@@ -33,3 +33,9 @@ export const renameSymlink = (path: string, newName: string, overwrite: boolean)
 
 export const openInFileManager = (path: string) =>
   invoke<void>('open_in_file_manager', { path });
+
+export const validateDragOut = (paths: string[]) =>
+  invoke<string[]>('validate_drag_out', { paths });
+
+export const getDragIconPath = () =>
+  invoke<string>('get_drag_icon_path');

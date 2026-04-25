@@ -306,6 +306,20 @@ pub fn resolve_drop_path(path: &str) -> Result<String> {
     Ok(abs.to_string_lossy().to_string())
 }
 
+/// Returns the subset of `paths` that exist and are symlinks on disk.
+/// Non-symlink or missing paths are silently dropped. Empty input → empty output.
+pub fn validate_drag_out(paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|p| {
+            fs::symlink_metadata(p.as_str())
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+        })
+        .cloned()
+        .collect()
+}
+
 pub fn rename_symlink(path: &str, new_name: &str, overwrite: bool) -> Result<SymlinkEntry> {
     let src = Path::new(path);
     let meta = fs::symlink_metadata(src)?;
@@ -897,5 +911,59 @@ mod tests {
             rename_symlink(file.to_str().unwrap(), "other.txt", false),
             Err(AppError::Other(_))
         ));
+    }
+
+    // ── validate_drag_out ─────────────────────────────────────────────────
+
+    #[test]
+    fn validate_drag_out_accepts_symlinks() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "real.txt");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("link.txt");
+        make_symlink(&link, &target);
+
+        let result = validate_drag_out(&[link.to_str().unwrap().to_string()]);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0], link.to_str().unwrap());
+    }
+
+    #[test]
+    fn validate_drag_out_rejects_regular_files() {
+        let tmp = TempDir::new().unwrap();
+        let file = make_real_file(tmp.path(), "regular.txt");
+
+        let result = validate_drag_out(&[file.to_str().unwrap().to_string()]);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn validate_drag_out_rejects_missing_paths() {
+        let result = validate_drag_out(&["/nonexistent/path/ghost.txt".to_string()]);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn validate_drag_out_filters_mixed_list() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "real.txt");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("link.txt");
+        make_symlink(&link, &target);
+        let regular = make_real_file(links_dir.path(), "regular.txt");
+
+        let result = validate_drag_out(&[
+            link.to_str().unwrap().to_string(),
+            regular.to_str().unwrap().to_string(),
+            "/nonexistent".to_string(),
+        ]);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0], link.to_str().unwrap());
+    }
+
+    #[test]
+    fn validate_drag_out_empty_input_returns_empty() {
+        let result = validate_drag_out(&[]);
+        assert!(result.is_empty());
     }
 }

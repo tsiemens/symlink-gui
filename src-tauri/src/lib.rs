@@ -16,6 +16,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init())
         .manage(AppState {
             initial_directory: Mutex::new(initial_directory),
         })
@@ -32,6 +33,8 @@ pub fn run() {
             commands::pick_directory,
             commands::rename_symlink,
             commands::open_in_file_manager,
+            commands::validate_drag_out,
+            commands::get_drag_icon_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

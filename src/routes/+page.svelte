@@ -10,7 +10,7 @@
   import HelpDialog from '$lib/components/HelpDialog.svelte';
   import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, isLoading, errorMessage, toasts } from '$lib/stores';
   import type { SymlinkEntry } from '$lib/types';
-  import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink, renameSymlink, openInFileManager } from '$lib/api';
+  import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink, renameSymlink, openInFileManager, getDragIconPath } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
@@ -24,6 +24,7 @@
   let anchorPath = $state<string | null>(null);
   let helpOpen = $state(false);
   let renamingPath = $state<string | null>(null);
+  let dragIconPath = $state('');
 
   function resolvedTheme(t: string, dark: boolean) {
     if (t === 'system') return dark ? 'dark' : 'light';
@@ -54,6 +55,8 @@
     const listener = (e: MediaQueryListEvent) => { systemDark = e.matches; };
     mq.addEventListener('change', listener);
     window.addEventListener('keydown', handleGlobalKeydown);
+
+    getDragIconPath().then(p => { dragIconPath = p; }).catch(() => {});
 
     loadConfig().then(cfg => {
       theme.set(cfg.theme);
@@ -351,6 +354,7 @@
     {#if $currentDirectory}
       <SymlinkList active={$activeEntries} disabled={$disabledEntries}
                    selected={$selectedPaths} renamingPath={renamingPath}
+                   dragIconPath={dragIconPath}
                    onToggle={handleToggle} onSelect={handleSelect}
                    onRenameCommit={handleRenameCommit} onRenameCancel={handleRenameCancel} />
     {:else}
