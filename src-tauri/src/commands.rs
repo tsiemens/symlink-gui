@@ -70,3 +70,20 @@ pub fn pick_directory(window: tauri::Window) -> Result<Option<String>, AppError>
     let _ = window;
     Ok(None)
 }
+
+#[tauri::command]
+pub fn open_in_file_manager(path: String) -> Result<(), AppError> {
+    let p = std::path::Path::new(&path);
+    let dir = if p.is_dir() {
+        p.to_path_buf()
+    } else {
+        p.parent()
+            .map(|d| d.to_path_buf())
+            .unwrap_or_else(|| p.to_path_buf())
+    };
+    std::process::Command::new("xdg-open")
+        .arg(&dir)
+        .spawn()
+        .map_err(AppError::Io)?;
+    Ok(())
+}

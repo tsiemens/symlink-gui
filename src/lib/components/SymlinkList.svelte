@@ -1,15 +1,18 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { SymlinkEntry } from '../types';
 
   interface Props {
     active: SymlinkEntry[];
     disabled: SymlinkEntry[];
     selected: Set<string>;
-    onToggle: (entry: SymlinkEntry) => void;
+    onToggle: (entry: SymlinkEntry) => void | Promise<void>;
     onSelect: (entry: SymlinkEntry, e: MouseEvent) => void;
   }
 
   const { active, disabled, selected, onToggle, onSelect }: Props = $props();
+
+  let listEl: HTMLElement;
 
   function truncateMiddle(s: string, maxLen = 48): string {
     if (s.length <= maxLen) return s;
@@ -17,22 +20,40 @@
     return s.slice(0, half) + '…' + s.slice(s.length - half);
   }
 
-  function handleRowKey(e: KeyboardEvent, entry: SymlinkEntry) {
-    if (e.key === ' ') {
+  async function handleRowKey(e: KeyboardEvent, entry: SymlinkEntry) {
+    if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
-      onToggle(entry);
+      // Focus the list itself so arrow-key handling still works after the
+      // toggle re-renders (and possibly re-renders again from a follow-up
+      // loadDirectory). Re-focusing the specific row is fragile because the
+      // row's DOM node is unmounted across the active/disabled split.
+      listEl.focus();
+      await onToggle(entry);
     }
+  }
+
+  function handleListKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const list = e.currentTarget as HTMLElement;
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('[role="row"]'));
+    if (rows.length === 0) return;
+    const idx = rows.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === 'ArrowDown'
+      ? (idx === -1 ? 0 : Math.min(idx + 1, rows.length - 1))
+      : (idx === -1 ? rows.length - 1 : Math.max(idx - 1, 0));
+    rows[next].focus();
   }
 </script>
 
-<div class="symlink-list">
+<div class="symlink-list" tabindex="0" bind:this={listEl} onkeydown={handleListKey}>
   {#if active.length === 0 && disabled.length === 0}
     <div class="empty-state">No symlinks in this directory.</div>
   {:else}
     {#each active as entry (entry.path)}
       <!-- svelte-ignore a11y_interactive_supports_focus -->
       <div class="row" class:broken={entry.broken} class:selected={selected.has(entry.path)}
-           role="row" tabindex="0"
+           role="row" tabindex="0" data-path={entry.path} data-name={entry.name}
            onclick={(e) => onSelect(entry, e)}
            onkeydown={(e) => handleRowKey(e, entry)}>
         <input type="checkbox" checked={true}
@@ -55,7 +76,7 @@
       {#each disabled as entry (entry.path)}
         <!-- svelte-ignore a11y_interactive_supports_focus -->
         <div class="row disabled" class:broken={entry.broken} class:selected={selected.has(entry.path)}
-             role="row" tabindex="0"
+             role="row" tabindex="0" data-path={entry.path} data-name={entry.name}
              onclick={(e) => onSelect(entry, e)}
              onkeydown={(e) => handleRowKey(e, entry)}>
           <input type="checkbox" checked={false}
@@ -112,6 +133,10 @@
   .row.disabled {
     color: var(--color-text-muted);
     background: var(--color-disabled-bg);
+  }
+
+  .row.disabled.selected {
+    background: var(--color-selected-bg);
   }
 
   .row.broken .name {

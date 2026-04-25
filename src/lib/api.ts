@@ -27,3 +27,6 @@ export const saveConfig = (cfg: Config) =>
 
 export const clearConfig = () =>
   invoke<void>('clear_config');
+
+export const openInFileManager = (path: string) =>
+  invoke<void>('open_in_file_manager', { path });

@@ -6,9 +6,11 @@
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import CollisionDialog from '$lib/components/CollisionDialog.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-  import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, isLoading, errorMessage } from '$lib/stores';
+  import Toast from '$lib/components/Toast.svelte';
+  import HelpDialog from '$lib/components/HelpDialog.svelte';
+  import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, isLoading, errorMessage, toasts } from '$lib/stores';
   import type { SymlinkEntry } from '$lib/types';
-  import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink } from '$lib/api';
+  import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink, openInFileManager } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
@@ -20,6 +22,7 @@
   let collisionDialog = $state<{ fileName: string; resolve: (c: CollisionChoice) => void } | null>(null);
   let confirmDelete = $state<SymlinkEntry[] | null>(null);
   let anchorPath = $state<string | null>(null);
+  let helpOpen = $state(false);
 
   function resolvedTheme(t: string, dark: boolean) {
     if (t === 'system') return dark ? 'dark' : 'light';
@@ -78,10 +81,14 @@
     loadDirectory(path);
   }
 
+  function handleRefresh() {
+    const dir = $currentDirectory;
+    if (dir) loadDirectory(dir);
+  }
+
   async function handleToggle(entry: SymlinkEntry) {
     const dir = $currentDirectory;
     if (!dir) return;
-    errorMessage.set(null);
     try {
       if (entry.disabled) {
         await enableSymlink(entry.path);
@@ -90,7 +97,7 @@
       }
       loadDirectory(dir);
     } catch (e: any) {
-      errorMessage.set(e?.message ?? String(e));
+      toasts.add(e?.message ?? String(e));
     }
   }
 
@@ -127,18 +134,18 @@
     confirmDelete = null;
     const dir = $currentDirectory;
     if (!dir) return;
-    errorMessage.set(null);
     for (const entry of entries) {
       try {
         await deleteSymlink(entry.path);
       } catch (e: any) {
-        errorMessage.set(e?.message ?? String(e));
+        toasts.add(e?.message ?? String(e));
       }
     }
     loadDirectory(dir);
   }
 
   function handleGlobalKeydown(e: KeyboardEvent) {
+    if (helpOpen) return;
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
@@ -152,6 +159,20 @@
       e.preventDefault();
       const dir = $currentDirectory;
       if (dir) loadDirectory(dir);
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      const firstSelected = [...$selectedPaths][0];
+      if (firstSelected) {
+        const all = [...$activeEntries, ...$disabledEntries];
+        const entry = all.find(en => en.path === firstSelected);
+        if (entry) {
+          openInFileManager(entry.target).catch((err: any) => {
+            toasts.add(err?.message ?? String(err));
+          });
+        }
+      }
+    } else if (e.key === '?') {
+      helpOpen = true;
     }
   }
 
@@ -194,13 +215,13 @@
       try {
         resolved = await resolveDropPath(rawPath);
       } catch (e: any) {
-        errorMessage.set(e?.message ?? String(e));
+        toasts.add(e?.message ?? String(e));
         continue;
       }
 
       // Skip if dropped item is the current dir or a parent of it
       if (dir === resolved || dir.startsWith(resolved + '/')) {
-        errorMessage.set(`Cannot link a parent directory into itself: ${resolved}`);
+        toasts.add(`Cannot link a parent directory into itself: ${resolved}`);
         continue;
       }
 
@@ -233,10 +254,10 @@
             await createSymlink(dir, resolved, overwrite, linkName);
             anyCreated = true;
           } catch (e2: any) {
-            errorMessage.set(e2?.message ?? String(e2));
+            toasts.add(e2?.message ?? String(e2));
           }
         } else {
-          errorMessage.set(e?.message ?? String(e));
+          toasts.add(e?.message ?? String(e));
         }
       }
     }
@@ -254,14 +275,27 @@
 <div class="layout">
   <header class="toolbar">
     <PathBar onNavigate={handleNavigate} onPick={handlePick} />
+    <button
+      class="toolbar-btn"
+      onclick={handleRefresh}
+      disabled={!$currentDirectory || $isLoading}
+      title="Refresh (F5)"
+      aria-label="Refresh"
+    >⟳</button>
     <ThemeToggle />
+    <button
+      class="toolbar-btn"
+      onclick={() => helpOpen = true}
+      title="Keyboard shortcuts (?)"
+      aria-label="Keyboard shortcuts"
+    >?</button>
   </header>
 
   <DropZone onDrop={handleDrop}>
-    <SymlinkList active={$activeEntries} disabled={$disabledEntries}
-                 selected={$selectedPaths} onToggle={handleToggle} onSelect={handleSelect} />
-
-    {#if !$currentDirectory}
+    {#if $currentDirectory}
+      <SymlinkList active={$activeEntries} disabled={$disabledEntries}
+                   selected={$selectedPaths} onToggle={handleToggle} onSelect={handleSelect} />
+    {:else}
       <div class="no-dir-hint">
         Open a directory to manage its symlinks.
       </div>
@@ -279,6 +313,8 @@
   </footer>
 </div>
 
+<Toast />
+
 {#if collisionDialog}
   <CollisionDialog
     fileName={collisionDialog.fileName}
@@ -294,6 +330,10 @@
     onConfirm={() => executeDelete(confirmDelete!)}
     onCancel={() => { confirmDelete = null; }}
   />
+{/if}
+
+{#if helpOpen}
+  <HelpDialog onClose={() => helpOpen = false} />
 {/if}
 
 <style>
@@ -323,6 +363,15 @@
     align-self: center;
     margin: 0 var(--space-2);
     flex-shrink: 0;
+  }
+
+  .toolbar-btn {
+    align-self: center;
+    margin: 0 var(--space-1);
+    flex-shrink: 0;
+    font-size: 1rem;
+    min-width: 2rem;
+    text-align: center;
   }
 
   .no-dir-hint {
