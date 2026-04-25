@@ -15,9 +15,10 @@
   let listEl: HTMLElement;
 
   function truncateMiddle(s: string, maxLen = 48): string {
-    if (s.length <= maxLen) return s;
+    const display = s.replace(/^\/home\/[^/]+\//, '~/');
+    if (display.length <= maxLen) return display;
     const half = Math.floor((maxLen - 3) / 2);
-    return s.slice(0, half) + '…' + s.slice(s.length - half);
+    return display.slice(0, half) + '…' + display.slice(display.length - half);
   }
 
   async function handleRowKey(e: KeyboardEvent, entry: SymlinkEntry) {

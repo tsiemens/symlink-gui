@@ -20,12 +20,18 @@ sudo apt install pkg-config libwebkit2gtk-4.1-dev libssl-dev \
   libayatana-appindicator3-dev librsvg2-dev
 ```
 
-## Development
+## Setup
 
 ```bash
 pnpm install
-# Run app in development mode
-pnpm tauri dev
+```
+
+## Development
+
+Run the app in dev mode (hot-reload, requires a display server):
+
+```bash
+make run-dev
 ```
 
 ## Testing
@@ -33,26 +39,51 @@ pnpm tauri dev
 Run the backend unit tests (no display server required):
 
 ```bash
-cd src-tauri && cargo test
+make test
+```
+
+## Type-checking
+
+```bash
+make typecheck
 ```
 
 ## Formatting
 
 ```bash
-cd src-tauri && cargo fmt
+make fmt
 ```
 
 ## Build
 
+Build a release `.deb` bundle:
+
 ```bash
-pnpm tauri build
+make build
 ```
 
-Produces `.deb` and `.AppImage` in `src-tauri/target/release/bundle/`.
+Produces a `.deb` in `src-tauri/target/release/bundle/deb/`.
+
+To build a debug binary without bundling (faster, useful for compile verification):
+
+```bash
+make build-debug
+```
+
+Produces a binary at `src-tauri/target/debug/symlink-gui`.
+
+## Install / Uninstall
+
+```bash
+make install    # sudo dpkg -i the .deb produced by `make build`
+make uninstall  # sudo dpkg -r symlink-gui
+```
+
+Installing registers a desktop entry, so the app will appear in your system application launcher.
 
 ## Usage
 
-```bash
+```
 symlink-gui [PATH]
 ```
 
