@@ -85,10 +85,29 @@ pub fn list_directory(path: &str) -> Result<DirectoryListing> {
     })
 }
 
+fn keep_both_name(dir: &Path, base_name: &str) -> String {
+    let (stem, ext) = match base_name.rfind('.') {
+        Some(i) if i > 0 => (&base_name[..i], &base_name[i..]),
+        _ => (base_name, ""),
+    };
+    let disabled_dir = dir.join(".disabled-links");
+    let mut n = 2u32;
+    loop {
+        let candidate = format!("{stem}-{n}{ext}");
+        if fs::symlink_metadata(dir.join(&candidate)).is_err()
+            && fs::symlink_metadata(disabled_dir.join(&candidate)).is_err()
+        {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 pub fn create_symlink(
     dir: &str,
     target: &str,
     overwrite: bool,
+    keep_both: bool,
     link_name: Option<&str>,
 ) -> Result<SymlinkEntry> {
     let abs_target = fs::canonicalize(Path::new(target))?;
@@ -99,9 +118,23 @@ pub fn create_symlink(
         .to_string_lossy()
         .to_string();
 
-    let name = link_name.map(|s| s.to_string()).unwrap_or(default_name);
+    let base_name = link_name.map(|s| s.to_string()).unwrap_or(default_name);
+    let dir_path = Path::new(dir);
 
-    let link_path = Path::new(dir).join(&name);
+    let name = if keep_both {
+        keep_both_name(dir_path, &base_name)
+    } else {
+        base_name
+    };
+
+    let link_path = dir_path.join(&name);
+
+    let disabled_path = dir_path.join(".disabled-links").join(&name);
+    if fs::symlink_metadata(&disabled_path).is_ok() {
+        return Err(AppError::Collision {
+            existing_path: disabled_path.to_string_lossy().to_string(),
+        });
+    }
 
     if fs::symlink_metadata(&link_path).is_ok() {
         if !overwrite {
@@ -371,6 +404,7 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            false,
             None,
         )
         .unwrap();
@@ -394,6 +428,7 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            false,
             None,
         )
         .unwrap();
@@ -402,11 +437,84 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            false,
             None,
         )
         .unwrap_err();
 
         assert!(matches!(err, AppError::Collision { .. }));
+    }
+
+    #[test]
+    fn create_collision_with_disabled_link_returns_error() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "dup.txt");
+        let links_dir = TempDir::new().unwrap();
+        let disabled_dir = links_dir.path().join(".disabled-links");
+        fs::create_dir(&disabled_dir).unwrap();
+        make_symlink(&disabled_dir.join("dup.txt"), &target);
+
+        let err = create_symlink(
+            links_dir.path().to_str().unwrap(),
+            target.to_str().unwrap(),
+            false,
+            false,
+            None,
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, AppError::Collision { .. }));
+    }
+
+    #[test]
+    fn create_keep_both_skips_name_taken_in_disabled() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "data.txt");
+        let links_dir = TempDir::new().unwrap();
+        let disabled_dir = links_dir.path().join(".disabled-links");
+        fs::create_dir(&disabled_dir).unwrap();
+        // Pre-occupy "data.txt" in active and "data-2.txt" in disabled
+        make_symlink(&links_dir.path().join("data.txt"), &target);
+        make_symlink(&disabled_dir.join("data-2.txt"), &target);
+
+        let entry = create_symlink(
+            links_dir.path().to_str().unwrap(),
+            target.to_str().unwrap(),
+            false,
+            true,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(entry.name, "data-3.txt");
+    }
+
+    #[test]
+    fn create_keep_both_increments_suffix() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "data.txt");
+        let links_dir = TempDir::new().unwrap();
+
+        create_symlink(
+            links_dir.path().to_str().unwrap(),
+            target.to_str().unwrap(),
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let entry = create_symlink(
+            links_dir.path().to_str().unwrap(),
+            target.to_str().unwrap(),
+            false,
+            true,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(entry.name, "data-2.txt");
+        let listing = list_directory(links_dir.path().to_str().unwrap()).unwrap();
+        assert_eq!(listing.active.len(), 2);
     }
 
     #[test]
@@ -419,6 +527,7 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             false,
+            false,
             None,
         )
         .unwrap();
@@ -426,6 +535,7 @@ mod tests {
             links_dir.path().to_str().unwrap(),
             target.to_str().unwrap(),
             true,
+            false,
             None,
         )
         .unwrap();

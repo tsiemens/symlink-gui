@@ -1,4 +1,4 @@
-.PHONY: dev build install typecheck test fmt clean
+.PHONY: dev build install uninstall typecheck test fmt clean
 
 # Run the app in dev mode (hot-reload)
 run-dev:
@@ -8,13 +8,17 @@ run-dev:
 build-debug:
 	pnpm tauri build --debug --no-bundle
 
-# Build a release bundle (.deb + .AppImage)
+# Build a release .deb bundle
 build:
-	pnpm tauri build
+	pnpm tauri build --bundles deb
 
 # Install the .deb produced by `make build`
 install:
 	sudo dpkg -i src-tauri/target/release/bundle/deb/symlink-gui_*.deb
+
+# Uninstall the .deb package
+uninstall:
+	sudo dpkg -r symlink-gui
 
 # Type-check Svelte/TS frontend
 typecheck:

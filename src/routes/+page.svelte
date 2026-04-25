@@ -194,15 +194,6 @@
     collisionDialog = null;
   }
 
-  function keepBothName(resolvedPath: string): string {
-    const fileName = resolvedPath.split('/').pop() ?? 'link';
-    const dotIdx = fileName.lastIndexOf('.');
-    if (dotIdx > 0) {
-      return fileName.slice(0, dotIdx) + '-2' + fileName.slice(dotIdx);
-    }
-    return fileName + '-2';
-  }
-
   async function handleDrop(paths: string[]) {
     const dir = $currentDirectory;
     if (!dir) return;
@@ -231,14 +222,14 @@
       }
 
       let overwrite = false;
-      let linkName: string | undefined;
+      let keepBoth = false;
 
       if (batchChoice === 'cancel') continue;
       if (batchChoice === 'replace') overwrite = true;
-      if (batchChoice === 'keep') linkName = keepBothName(resolved);
+      if (batchChoice === 'keep') keepBoth = true;
 
       try {
-        await createSymlink(dir, resolved, overwrite, linkName);
+        await createSymlink(dir, resolved, overwrite, keepBoth);
         anyCreated = true;
       } catch (e: any) {
         if (e?.kind === 'collision' && batchChoice === null) {
@@ -248,10 +239,10 @@
           if (batchChoice === 'cancel') continue;
 
           overwrite = batchChoice === 'replace';
-          linkName = batchChoice === 'keep' ? keepBothName(resolved) : undefined;
+          keepBoth = batchChoice === 'keep';
 
           try {
-            await createSymlink(dir, resolved, overwrite, linkName);
+            await createSymlink(dir, resolved, overwrite, keepBoth);
             anyCreated = true;
           } catch (e2: any) {
             toasts.add(e2?.message ?? String(e2));

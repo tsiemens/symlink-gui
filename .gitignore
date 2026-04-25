@@ -3,7 +3,7 @@ local_scripts/
 local_md/
 local_docs/
 
-.claude/
+.claude/settings.local.json
 
 # Rust / Tauri
 src-tauri/target/
