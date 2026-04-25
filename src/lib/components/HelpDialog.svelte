@@ -22,6 +22,7 @@
         <tr><td class="key">Ctrl+A</td><td>Select all</td></tr>
         <tr><td class="key">Delete</td><td>Delete selected symlinks</td></tr>
         <tr><td class="key">Space</td><td>Toggle disable/enable focused row</td></tr>
+        <tr><td class="key">F2</td><td>Rename selected symlink</td></tr>
         <tr><td class="key">Ctrl+Enter</td><td>Open target location in file manager</td></tr>
         <tr><td class="key">?</td><td>Show this help</td></tr>
       </tbody>

@@ -10,7 +10,7 @@
   import HelpDialog from '$lib/components/HelpDialog.svelte';
   import { currentDirectory, activeEntries, disabledEntries, selectedPaths, theme, isLoading, errorMessage, toasts } from '$lib/stores';
   import type { SymlinkEntry } from '$lib/types';
-  import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink, openInFileManager } from '$lib/api';
+  import { listDirectory, loadConfig, saveConfig, createSymlink, resolveDropPath, disableSymlink, enableSymlink, deleteSymlink, renameSymlink, openInFileManager } from '$lib/api';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import '../styles/base.css';
   import '../styles/light.css';
@@ -19,10 +19,11 @@
   type CollisionChoice = 'replace' | 'keep' | 'cancel';
 
   let systemDark = $state(false);
-  let collisionDialog = $state<{ fileName: string; resolve: (c: CollisionChoice) => void } | null>(null);
+  let collisionDialog = $state<{ fileName: string; showKeepBoth: boolean; resolve: (c: CollisionChoice) => void } | null>(null);
   let confirmDelete = $state<SymlinkEntry[] | null>(null);
   let anchorPath = $state<string | null>(null);
   let helpOpen = $state(false);
+  let renamingPath = $state<string | null>(null);
 
   function resolvedTheme(t: string, dark: boolean) {
     if (t === 'system') return dark ? 'dark' : 'light';
@@ -144,6 +145,64 @@
     loadDirectory(dir);
   }
 
+  function patchEntry(oldPath: string, newEntry: SymlinkEntry) {
+    const store = newEntry.disabled ? disabledEntries : activeEntries;
+    store.update(entries => {
+      const idx = entries.findIndex(e => e.path === oldPath);
+      if (idx === -1) return entries;
+      const next = [...entries];
+      next[idx] = newEntry;
+      next.sort((a, b) => a.name.localeCompare(b.name));
+      return next;
+    });
+    selectedPaths.update(s => {
+      if (!s.has(oldPath)) return s;
+      const next = new Set(s);
+      next.delete(oldPath);
+      next.add(newEntry.path);
+      return next;
+    });
+  }
+
+  async function handleRenameCommit(path: string, newName: string) {
+    const trimmed = newName.trim();
+    const all = [...$activeEntries, ...$disabledEntries];
+    const entry = all.find(e => e.path === path);
+    if (!entry || !trimmed || trimmed === entry.name) {
+      renamingPath = null;
+      return;
+    }
+
+    try {
+      const renamed = await renameSymlink(path, trimmed, false);
+      renamingPath = null;
+      patchEntry(path, renamed);
+    } catch (e: any) {
+      if (e?.kind === 'collision') {
+        renamingPath = null;
+        const choice = await askCollision(trimmed, false);
+        if (choice === 'replace') {
+          try {
+            const renamed = await renameSymlink(path, trimmed, true);
+            patchEntry(path, renamed);
+          } catch (e2: any) {
+            toasts.add(e2?.message ?? String(e2));
+            renamingPath = path;
+          }
+        } else {
+          renamingPath = path;
+        }
+      } else {
+        toasts.add(e?.message ?? String(e));
+        // Stay in edit mode
+      }
+    }
+  }
+
+  function handleRenameCancel() {
+    renamingPath = null;
+  }
+
   function handleGlobalKeydown(e: KeyboardEvent) {
     if (helpOpen) return;
     const tag = (e.target as HTMLElement)?.tagName;
@@ -171,6 +230,12 @@
           });
         }
       }
+    } else if (e.key === 'F2') {
+      e.preventDefault();
+      if (renamingPath !== null) return;
+      if ($selectedPaths.size === 1) {
+        renamingPath = [...$selectedPaths][0];
+      }
     } else if (e.key === '?') {
       helpOpen = true;
     }
@@ -183,9 +248,9 @@
     }
   }
 
-  function askCollision(fileName: string): Promise<CollisionChoice> {
+  function askCollision(fileName: string, showKeepBoth = true): Promise<CollisionChoice> {
     return new Promise((resolve) => {
-      collisionDialog = { fileName, resolve };
+      collisionDialog = { fileName, showKeepBoth, resolve };
     });
   }
 
@@ -285,7 +350,9 @@
   <DropZone onDrop={handleDrop}>
     {#if $currentDirectory}
       <SymlinkList active={$activeEntries} disabled={$disabledEntries}
-                   selected={$selectedPaths} onToggle={handleToggle} onSelect={handleSelect} />
+                   selected={$selectedPaths} renamingPath={renamingPath}
+                   onToggle={handleToggle} onSelect={handleSelect}
+                   onRenameCommit={handleRenameCommit} onRenameCancel={handleRenameCancel} />
     {:else}
       <div class="no-dir-hint">
         Open a directory to manage its symlinks.
@@ -309,6 +376,7 @@
 {#if collisionDialog}
   <CollisionDialog
     fileName={collisionDialog.fileName}
+    showKeepBoth={collisionDialog.showKeepBoth}
     onReplace={() => handleCollisionChoice('replace')}
     onKeepBoth={() => handleCollisionChoice('keep')}
     onCancel={() => handleCollisionChoice('cancel')}

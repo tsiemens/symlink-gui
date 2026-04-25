@@ -28,5 +28,8 @@ export const saveConfig = (cfg: Config) =>
 export const clearConfig = () =>
   invoke<void>('clear_config');
 
+export const renameSymlink = (path: string, newName: string, overwrite: boolean) =>
+  invoke<SymlinkEntry>('rename_symlink', { path, newName, overwrite });
+
 export const openInFileManager = (path: string) =>
   invoke<void>('open_in_file_manager', { path });

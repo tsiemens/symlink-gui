@@ -73,6 +73,11 @@ pub fn pick_directory(window: tauri::Window) -> Result<Option<String>, AppError>
 }
 
 #[tauri::command]
+pub fn rename_symlink(path: String, new_name: String, overwrite: bool) -> Result<SymlinkEntry, AppError> {
+    fs_ops::rename_symlink(&path, &new_name, overwrite)
+}
+
+#[tauri::command]
 pub fn open_in_file_manager(path: String) -> Result<(), AppError> {
     let p = std::path::Path::new(&path);
     let dir = if p.is_dir() {

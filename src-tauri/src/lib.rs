@@ -30,6 +30,7 @@ pub fn run() {
             commands::save_config,
             commands::clear_config,
             commands::pick_directory,
+            commands::rename_symlink,
             commands::open_in_file_manager,
         ])
         .run(tauri::generate_context!())

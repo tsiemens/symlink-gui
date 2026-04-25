@@ -306,6 +306,87 @@ pub fn resolve_drop_path(path: &str) -> Result<String> {
     Ok(abs.to_string_lossy().to_string())
 }
 
+pub fn rename_symlink(path: &str, new_name: &str, overwrite: bool) -> Result<SymlinkEntry> {
+    let src = Path::new(path);
+    let meta = fs::symlink_metadata(src)?;
+    if !meta.file_type().is_symlink() {
+        return Err(AppError::Other(format!("{path} is not a symlink")));
+    }
+
+    let trimmed = new_name.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Other("name cannot be empty".into()));
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Err(AppError::Other("name cannot be '.' or '..'".into()));
+    }
+    if trimmed.contains('/') || trimmed.contains('\0') {
+        return Err(AppError::Other(
+            "name cannot contain path separators or NUL".into(),
+        ));
+    }
+
+    let parent = src
+        .parent()
+        .ok_or_else(|| AppError::Other("path has no parent".into()))?;
+    let dest = parent.join(trimmed);
+
+    let disabled = parent
+        .file_name()
+        .map(|n| n == ".disabled-links")
+        .unwrap_or(false);
+
+    // No-op: destination equals source
+    if dest == src {
+        let link_target = fs::read_link(src)?;
+        let abs_target = if link_target.is_absolute() {
+            link_target
+        } else {
+            parent.join(&link_target)
+        };
+        let broken = !src.exists();
+        return Ok(SymlinkEntry {
+            name: trimmed.to_string(),
+            path: src.to_string_lossy().to_string(),
+            target: abs_target.to_string_lossy().to_string(),
+            disabled,
+            broken,
+        });
+    }
+
+    if fs::symlink_metadata(&dest).is_ok() {
+        if !overwrite {
+            return Err(AppError::Collision {
+                existing_path: dest.to_string_lossy().to_string(),
+            });
+        }
+        let existing_meta = fs::symlink_metadata(&dest)?;
+        if existing_meta.is_dir() && !existing_meta.file_type().is_symlink() {
+            fs::remove_dir_all(&dest)?;
+        } else {
+            fs::remove_file(&dest)?;
+        }
+    }
+
+    fs::rename(src, &dest)?;
+
+    let link_target = fs::read_link(&dest)?;
+    let abs_target = if link_target.is_absolute() {
+        link_target
+    } else {
+        parent.join(&link_target)
+    };
+    let broken = !dest.exists();
+
+    Ok(SymlinkEntry {
+        name: trimmed.to_string(),
+        path: dest.to_string_lossy().to_string(),
+        target: abs_target.to_string_lossy().to_string(),
+        disabled,
+        broken,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,5 +743,159 @@ mod tests {
 
         let resolved = resolve_drop_path(link.to_str().unwrap()).unwrap();
         assert_eq!(Path::new(&resolved), fs::canonicalize(&target).unwrap());
+    }
+
+    // ── rename_symlink ────────────────────────────────────────────────────
+
+    #[test]
+    fn rename_succeeds_target_preserved() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "data.csv");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("data.csv");
+        make_symlink(&link, &target);
+
+        let entry = rename_symlink(link.to_str().unwrap(), "renamed.csv", false).unwrap();
+
+        assert_eq!(entry.name, "renamed.csv");
+        assert_eq!(entry.target, target.to_string_lossy());
+        assert!(!entry.broken);
+        assert!(!entry.disabled);
+        assert!(!link.exists());
+        assert!(links_dir.path().join("renamed.csv").exists());
+
+        let listing = list_directory(links_dir.path().to_str().unwrap()).unwrap();
+        assert_eq!(listing.active.len(), 1);
+        assert_eq!(listing.active[0].name, "renamed.csv");
+    }
+
+    #[test]
+    fn rename_noop_same_name_returns_entry() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "same.txt");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("same.txt");
+        make_symlink(&link, &target);
+
+        let entry = rename_symlink(link.to_str().unwrap(), "same.txt", false).unwrap();
+
+        assert_eq!(entry.name, "same.txt");
+        assert!(link.exists()); // file untouched
+    }
+
+    #[test]
+    fn rename_collision_no_overwrite_returns_error() {
+        let target_dir = TempDir::new().unwrap();
+        let t1 = make_real_file(target_dir.path(), "a.txt");
+        let t2 = make_real_file(target_dir.path(), "b.txt");
+        let links_dir = TempDir::new().unwrap();
+        make_symlink(&links_dir.path().join("a.txt"), &t1);
+        make_symlink(&links_dir.path().join("b.txt"), &t2);
+
+        let err =
+            rename_symlink(links_dir.path().join("a.txt").to_str().unwrap(), "b.txt", false)
+                .unwrap_err();
+
+        assert!(matches!(err, AppError::Collision { .. }));
+    }
+
+    #[test]
+    fn rename_overwrite_replaces_existing() {
+        let target_dir = TempDir::new().unwrap();
+        let t1 = make_real_file(target_dir.path(), "a.txt");
+        let t2 = make_real_file(target_dir.path(), "b.txt");
+        let links_dir = TempDir::new().unwrap();
+        make_symlink(&links_dir.path().join("a.txt"), &t1);
+        make_symlink(&links_dir.path().join("b.txt"), &t2);
+
+        let entry =
+            rename_symlink(links_dir.path().join("a.txt").to_str().unwrap(), "b.txt", true)
+                .unwrap();
+
+        assert_eq!(entry.name, "b.txt");
+        let listing = list_directory(links_dir.path().to_str().unwrap()).unwrap();
+        assert_eq!(listing.active.len(), 1);
+        assert_eq!(listing.active[0].name, "b.txt");
+    }
+
+    #[test]
+    fn rename_rejects_empty_name() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "x.txt");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("x.txt");
+        make_symlink(&link, &target);
+
+        assert!(matches!(
+            rename_symlink(link.to_str().unwrap(), "", false),
+            Err(AppError::Other(_))
+        ));
+        assert!(matches!(
+            rename_symlink(link.to_str().unwrap(), "   ", false),
+            Err(AppError::Other(_))
+        ));
+    }
+
+    #[test]
+    fn rename_rejects_dot_and_dotdot() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "x.txt");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("x.txt");
+        make_symlink(&link, &target);
+
+        assert!(matches!(
+            rename_symlink(link.to_str().unwrap(), ".", false),
+            Err(AppError::Other(_))
+        ));
+        assert!(matches!(
+            rename_symlink(link.to_str().unwrap(), "..", false),
+            Err(AppError::Other(_))
+        ));
+    }
+
+    #[test]
+    fn rename_rejects_slash_in_name() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "x.txt");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("x.txt");
+        make_symlink(&link, &target);
+
+        assert!(matches!(
+            rename_symlink(link.to_str().unwrap(), "foo/bar", false),
+            Err(AppError::Other(_))
+        ));
+    }
+
+    #[test]
+    fn rename_disabled_stays_in_disabled_links() {
+        let target_dir = TempDir::new().unwrap();
+        let target = make_real_file(target_dir.path(), "file.txt");
+        let links_dir = TempDir::new().unwrap();
+        let link = links_dir.path().join("file.txt");
+        make_symlink(&link, &target);
+
+        let disabled_entry = disable_symlink(link.to_str().unwrap()).unwrap();
+        let renamed =
+            rename_symlink(&disabled_entry.path, "renamed.txt", false).unwrap();
+
+        assert!(renamed.disabled);
+        assert!(links_dir
+            .path()
+            .join(".disabled-links")
+            .join("renamed.txt")
+            .exists());
+    }
+
+    #[test]
+    fn rename_non_symlink_errors() {
+        let tmp = TempDir::new().unwrap();
+        let file = make_real_file(tmp.path(), "regular.txt");
+
+        assert!(matches!(
+            rename_symlink(file.to_str().unwrap(), "other.txt", false),
+            Err(AppError::Other(_))
+        ));
     }
 }

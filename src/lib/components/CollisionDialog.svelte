@@ -3,12 +3,13 @@
 
   interface Props {
     fileName: string;
+    showKeepBoth?: boolean;
     onReplace: () => void;
     onKeepBoth: () => void;
     onCancel: () => void;
   }
 
-  const { fileName, onReplace, onKeepBoth, onCancel }: Props = $props();
+  const { fileName, showKeepBoth = true, onReplace, onKeepBoth, onCancel }: Props = $props();
 
   onMount(() => {
     function handleKeydown(e: KeyboardEvent) {
@@ -39,7 +40,9 @@
     </p>
     <div class="actions">
       <button onclick={onCancel}>Cancel</button>
-      <button onclick={onKeepBoth}>Keep Both</button>
+      {#if showKeepBoth}
+        <button onclick={onKeepBoth}>Keep Both</button>
+      {/if}
       <button class="danger" onclick={onReplace}>Replace</button>
     </div>
   </div>

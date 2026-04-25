@@ -6,11 +6,14 @@
     active: SymlinkEntry[];
     disabled: SymlinkEntry[];
     selected: Set<string>;
+    renamingPath?: string | null;
     onToggle: (entry: SymlinkEntry) => void | Promise<void>;
     onSelect: (entry: SymlinkEntry, e: MouseEvent) => void;
+    onRenameCommit?: (path: string, newName: string) => void;
+    onRenameCancel?: () => void;
   }
 
-  const { active, disabled, selected, onToggle, onSelect }: Props = $props();
+  const { active, disabled, selected, renamingPath = null, onToggle, onSelect, onRenameCommit, onRenameCancel }: Props = $props();
 
   let listEl: HTMLElement;
 
@@ -45,6 +48,42 @@
       : (idx === -1 ? rows.length - 1 : Math.max(idx - 1, 0));
     rows[next].focus();
   }
+
+  // Focuses and pre-selects the name stem (up to the last dot) when the rename
+  // input is mounted for a row.
+  function focusAndSelect(node: HTMLInputElement, name: string) {
+    node.focus();
+    const dotIdx = name.lastIndexOf('.');
+    if (dotIdx > 0) {
+      node.setSelectionRange(0, dotIdx);
+    } else {
+      node.select();
+    }
+    return {};
+  }
+
+  // Track whether Escape was pressed so the blur handler knows to skip commit.
+  let escapedRename = false;
+
+  function handleRenameKey(e: KeyboardEvent, entry: SymlinkEntry) {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      onRenameCommit?.(entry.path, (e.target as HTMLInputElement).value);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      escapedRename = true;
+      onRenameCancel?.();
+    }
+  }
+
+  function handleRenameBlur(e: FocusEvent, entry: SymlinkEntry) {
+    if (escapedRename) {
+      escapedRename = false;
+      return;
+    }
+    onRenameCommit?.(entry.path, (e.target as HTMLInputElement).value);
+  }
 </script>
 
 <div class="symlink-list" tabindex="0" bind:this={listEl} onkeydown={handleListKey}>
@@ -55,7 +94,7 @@
       <!-- svelte-ignore a11y_interactive_supports_focus -->
       <div class="row" class:broken={entry.broken} class:selected={selected.has(entry.path)}
            role="row" tabindex="0" data-path={entry.path} data-name={entry.name}
-           onclick={(e) => onSelect(entry, e)}
+           onclick={(e) => { if (renamingPath !== entry.path) onSelect(entry, e); }}
            onkeydown={(e) => handleRowKey(e, entry)}>
         <input type="checkbox" checked={true}
                aria-label="Disable {entry.name}"
@@ -65,7 +104,19 @@
           {#if entry.broken}
             <span class="broken-badge" title="Target does not exist">⚠</span>
           {/if}
-          <span class="name">{entry.name}</span>
+          {#if renamingPath === entry.path}
+            <input
+              type="text"
+              class="rename-input"
+              value={entry.name}
+              use:focusAndSelect={entry.name}
+              onkeydown={(e) => handleRenameKey(e, entry)}
+              onblur={(e) => handleRenameBlur(e, entry)}
+              onclick={(e) => e.stopPropagation()}
+            />
+          {:else}
+            <span class="name">{entry.name}</span>
+          {/if}
         </div>
         <div class="row-target" title={entry.target}>
           → {truncateMiddle(entry.target)}
@@ -78,7 +129,7 @@
         <!-- svelte-ignore a11y_interactive_supports_focus -->
         <div class="row disabled" class:broken={entry.broken} class:selected={selected.has(entry.path)}
              role="row" tabindex="0" data-path={entry.path} data-name={entry.name}
-             onclick={(e) => onSelect(entry, e)}
+             onclick={(e) => { if (renamingPath !== entry.path) onSelect(entry, e); }}
              onkeydown={(e) => handleRowKey(e, entry)}>
           <input type="checkbox" checked={false}
                  aria-label="Enable {entry.name}"
@@ -88,7 +139,19 @@
             {#if entry.broken}
               <span class="broken-badge" title="Target does not exist">⚠</span>
             {/if}
-            <span class="name">{entry.name}</span>
+            {#if renamingPath === entry.path}
+              <input
+                type="text"
+                class="rename-input"
+                value={entry.name}
+                use:focusAndSelect={entry.name}
+                onkeydown={(e) => handleRenameKey(e, entry)}
+                onblur={(e) => handleRenameBlur(e, entry)}
+                onclick={(e) => e.stopPropagation()}
+              />
+            {:else}
+              <span class="name">{entry.name}</span>
+            {/if}
           </div>
           <div class="row-target" title={entry.target}>
             → {truncateMiddle(entry.target)}
@@ -178,5 +241,17 @@
     color: var(--color-text-muted);
     text-align: center;
     letter-spacing: 0.05em;
+  }
+
+  .rename-input {
+    font: inherit;
+    font-weight: 500;
+    border: 1px solid var(--color-accent, #4f8ef7);
+    border-radius: var(--radius-sm);
+    padding: 0 var(--space-1);
+    background: var(--color-bg);
+    color: var(--color-text);
+    outline: none;
+    width: 12rem;
   }
 </style>
